@@ -1,0 +1,17 @@
+import fs from 'node:fs/promises';
+import {dataDir} from './config.mjs';
+import {runFastMossMonitoringSnapshot} from './browser-runner.mjs';
+const monitorId=process.argv[2];
+const data=JSON.parse(await fs.readFile(`${dataDir}/product-monitors.json`,'utf8'));
+const m=(Array.isArray(data)?data:data.monitors||data.items).find(x=>x.id===monitorId);
+if(!m)throw new Error('Monitor not found');
+const ids=m.lastCollection?.missingShopIds||[];
+if(!ids.length)throw new Error('No failed shops');
+const shops=ids.map(id=>{const s=m.candidateShops.find(s=>(s.id||s.shopId)===id)||{};return {id,name:s.name||id,market:s.market,sourceId:s.sourceIds?.fastmoss?.shopId||s.fastmossShopId||''};});
+const products=m.candidateProducts.filter(p=>m.monitoredProductIds.includes(p.id||p.productId)&&ids.includes(p.shop||p.shopName)).map(p=>({id:p.id||p.productId,name:p.title,market:p.market,shopName:p.shop||p.shopName}));
+console.log(JSON.stringify({shops:ids,products:products.length}));
+const result=await runFastMossMonitoringSnapshot({id:`repair-${monitorId}`,selected:{products,shops}});
+const output=`${dataDir}/failed-shop-recovery-${Date.now()}.json`;
+await fs.writeFile(output,JSON.stringify(result,null,2));
+console.log(JSON.stringify({output,shops:result.records.filter(r=>r.type==='shop').map(r=>({id:r.id,metrics:r.metrics})),failures:result.failures}));
+process.exit();
